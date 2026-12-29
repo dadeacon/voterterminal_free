@@ -4,7 +4,7 @@
 
 Ubuntu 22.04+ or Debian 12+:
 
-    sudo ./install.sh
+    sudo bash install.sh
 
 It asks for your organization's name, an admin email and password, and a domain. Point the domain at the server first. The installer then:
 
@@ -30,7 +30,7 @@ Send your domain to `http://127.0.0.1:3100`, or the `PORT` in `/opt/votertermina
     cd /opt/voterterminal-free/backend
     sudo -u voterterminal node admin.js you@example.org
 
-**Update:** download the new version and run `sudo ./install.sh` from it. Your elections, settings and keys are kept.
+**Update:** download the new version and run `sudo bash install.sh` from it. Your elections, settings and keys are kept.
 
 **See problems:** `sudo journalctl -u voterterminal-free`
 
