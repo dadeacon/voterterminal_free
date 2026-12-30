@@ -11,6 +11,7 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#good-to-know">Good to know</a> ·
   <a href="INSTALL.md">Install guide</a> ·
+  <a href="USER-GUIDE.md">User guide</a> ·
   <a href="LICENSE">License</a>
 </p>
 
@@ -61,7 +62,7 @@ curl -fsSL https://raw.githubusercontent.com/dadeacon/voterterminal_free/main/in
 
 The installer checks your server, asks for your organization, admin sign-in and web address, and shows its progress. It creates a new database, keys and admin account on your server, then gives you the link to your admin page. The app does not connect to any VoterTerminal service.
 
-Updates, backups, password resets and manual setup are in the **[install guide](INSTALL.md)**.
+Then follow the **[user guide](USER-GUIDE.md)** to run your first election. Updates, backups, password resets and manual setup are in the **[install guide](INSTALL.md)**.
 
 ## What the free edition includes
 
@@ -78,7 +79,7 @@ Updates, backups, password resets and manual setup are in the **[install guide](
 ## Good to know
 
 > [!IMPORTANT]
-> **Voters are not verified.** Anybody with the link can type any name and email. Look over the voter list, and reject ballots that should not be there before you count.
+> **Voters are not verified.** Anybody with the link can type any name and email. Each email address can vote only once, but the app does not check who owns it. Look over the voter list, and reject ballots that should not be there before you count. The [user guide](USER-GUIDE.md) shows how.
 
 - **Anonymous has a limit.** Admins cannot see choices in the app, and after the count the database holds nothing that links a person to a ballot. But the server holds the key until the count, so somebody with full control of the server, or a backup made before the count along with the key, could open ballots.
 - **Small votes can give people away.** If everybody votes the same way, everybody knows how everybody voted.
