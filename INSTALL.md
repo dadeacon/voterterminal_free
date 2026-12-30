@@ -4,14 +4,24 @@
 
 Ubuntu 22.04+ or Debian 12+:
 
-    sudo bash install.sh
+    curl -fsSL https://raw.githubusercontent.com/dadeacon/voterterminal_free/main/install.sh | sudo bash
 
-It asks for your organization's name, an admin email and password, and a domain. Point the domain at the server first. The installer then:
+Point your domain at the server first. The installer checks the server, then asks for your organization's name, an admin email and password, and the domain. After you confirm, it:
 
+- downloads the app from GitHub
 - installs PostgreSQL, and Node.js if it is missing
 - creates the database `voterterminal_free` and new random keys
 - puts the app in `/opt/voterterminal-free` and runs it as the service `voterterminal-free`
 - sets up nginx and a free HTTPS certificate, if you gave a domain and no other web server is using port 80
+- opens the `ufw` firewall for voters, if it is on and you say yes
+
+If something goes wrong, it shows the reason and keeps a log in `/var/log/voterterminal-free-install.log`. Fix the problem and run the same command again.
+
+To read the installer before you run it, download it first:
+
+    curl -fsSLO https://raw.githubusercontent.com/dadeacon/voterterminal_free/main/install.sh
+    less install.sh
+    sudo bash install.sh
 
 Without a domain, traffic is not encrypted. Do that only on a private network you trust.
 
@@ -30,7 +40,7 @@ Send your domain to `http://127.0.0.1:3100`, or the `PORT` in `/opt/votertermina
     cd /opt/voterterminal-free/backend
     sudo -u voterterminal node admin.js you@example.org
 
-**Update:** download the new version and run `sudo bash install.sh` from it. Your elections, settings and keys are kept.
+**Update:** run the same install command again. Your elections, settings and keys are kept.
 
 **See problems:** `sudo journalctl -u voterterminal-free`
 

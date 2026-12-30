@@ -53,13 +53,13 @@ You see names, never choices. Reject any ballot that should not be there.
 
 ## Get started
 
-You need a server with **Ubuntu 22.04 or newer**, or **Debian 12 or newer**. Download this project onto it, open its folder, and run:
+You need a server with **Ubuntu 22.04 or newer**, or **Debian 12 or newer**. Sign in to it and paste this one line:
 
 ```bash
-sudo bash install.sh
+curl -fsSL https://raw.githubusercontent.com/dadeacon/voterterminal_free/main/install.sh | sudo bash
 ```
 
-The installer asks a few questions, then creates a new database, keys and admin account on your server. The app does not connect to any VoterTerminal service.
+The installer checks your server, asks for your organization, admin sign-in and web address, and shows its progress. It creates a new database, keys and admin account on your server, then gives you the link to your admin page. The app does not connect to any VoterTerminal service.
 
 Updates, backups, password resets and manual setup are in the **[install guide](INSTALL.md)**.
 
