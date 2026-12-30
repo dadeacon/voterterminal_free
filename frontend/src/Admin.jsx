@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { LayoutDashboard, LogOut, PlusCircle, Settings as Gear } from 'lucide-react';
 import { admin, api, session, setSignedOut, when } from './api.js';
 import Create from './Create.jsx';
-import Election from './Election.jsx';
+import Election, { Confirm } from './Election.jsx';
 import Powered from './Powered.jsx';
 
 const Shield = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 2L4 6v6c0 5.5 3.8 10.7 8 12 4.2-1.3 8-6.5 8-12V6l-8-4z" /></svg>;
@@ -32,7 +32,7 @@ function Login({ onIn }) {
 }
 
 function SettingsPage({ me, onOrg }) {
-  const [org, setOrg] = useState(null), [admins, setAdmins] = useState([]), [msg, setMsg] = useState(null);
+  const [org, setOrg] = useState(null), [admins, setAdmins] = useState([]), [msg, setMsg] = useState(null), [ask, setAsk] = useState(null);
   const [pw, setPw] = useState({ password: '', newPassword: '' }), [add, setAdd] = useState({ email: '', newPassword: '', password: '' });
   const loadAdmins = () => admin('GET', '/admins').then(setAdmins).catch(() => {});
   useEffect(() => { api('GET', '/config').then(setOrg); loadAdmins(); }, []);
@@ -41,6 +41,7 @@ function SettingsPage({ me, onOrg }) {
   if (!org) return <p>Loading…</p>;
   return (
     <div className="wizard">
+      {ask && <Confirm ask={ask} onClose={() => setAsk(null)} />}
       {msg && <p className={`settings-msg ${msg.type}`} role="status">{msg.text}</p>}
       <form className="boxed" onSubmit={run(async () => { onOrg(await admin('PUT', '/settings', org)); }, 'Saved.')}><h3>Organization</h3>
         {field('Name', 'text', org, setOrg, 'orgName', { required: true })}{field('Tagline', 'text', org, setOrg, 'orgTagline')}
@@ -49,7 +50,8 @@ function SettingsPage({ me, onOrg }) {
         <p className="lead">This signs you out everywhere.</p>
         {field('Current password', 'password', pw, setPw, 'password', { required: true, autoComplete: 'current-password' })}{field('New password', 'password', pw, setPw, 'newPassword', { required: true, minLength: 8, autoComplete: 'new-password' })}<button className="submit-btn">Change password</button></form>
       <form className="boxed" onSubmit={run(async () => { await admin('POST', '/admins', add); setAdd({ email: '', newPassword: '', password: '' }); await loadAdmins(); }, 'Admin added.')}><h3>Admins</h3>
-        <ul className="activity">{admins.map(a => <li key={a.id}>{a.email} {a.id !== me?.id && <button type="button" className="login-link-btn" onClick={() => confirm(`Remove ${a.email}?`) && run(async () => { await admin('DELETE', `/admins/${a.id}`); await loadAdmins(); }, 'Admin removed.')()}>Remove</button>}</li>)}</ul>
+        <ul className="activity">{admins.map(a => <li key={a.id}>{a.email} {a.id !== me?.id && <button type="button" className="login-link-btn" onClick={() => setAsk({ title: `Remove ${a.email}?`, button: 'Remove', text: 'They will be signed out and can no longer sign in.',
+          run: async ({ password }) => { await admin('DELETE', `/admins/${a.id}`, { password }); setMsg({ type: 'success', text: 'Admin removed.' }); await loadAdmins(); } })}>Remove</button>}</li>)}</ul>
         {field('New admin’s email', 'email', add, setAdd, 'email', { required: true, autoComplete: 'off' })}{field('Their first password', 'password', add, setAdd, 'newPassword', { required: true, minLength: 8, autoComplete: 'new-password' })}{field('Your password', 'password', add, setAdd, 'password', { required: true, autoComplete: 'current-password' })}<button className="submit-btn">Add admin</button></form>
     </div>
   );

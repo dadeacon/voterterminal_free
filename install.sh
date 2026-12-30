@@ -10,7 +10,8 @@ set -euo pipefail
 
 APP=voterterminal-free; DB=voterterminal_free; RUNAS=voterterminal; DIR=/opt/$APP; ENV_FILE=$DIR/backend/.env
 UNIT=/etc/systemd/system/$APP.service; LOG=/var/log/$APP-install.log
-SOURCE=${VT_SOURCE:-https://codeload.github.com/dadeacon/voterterminal_free/tar.gz/refs/heads/main}
+VERSION=1.1.0 # the numbered release this installs; the tag has to exist on GitHub
+SOURCE=${VT_SOURCE:-https://codeload.github.com/dadeacon/voterterminal_free/tar.gz/refs/tags/v$VERSION}
 WORK=''; NEW=yes; HAVE_ENV=no; SWAPPED=no; STEP=0; STEPS=5; JOB=''; JOBS=0; JOBS_DONE=0; BAR=''; WIDE=no
 ORG=''; EMAIL=''; PASS=''; DOMAIN=''; PORT=3100; OPEN_FIREWALL=no; HTTPS=no; NODE=''
 
@@ -127,6 +128,18 @@ check_system() {
   ok "Enough disk space"
   mem_mb=$(awk '/^(MemTotal|SwapTotal):/ {t += $2} END {print int(t / 1024)}' /proc/meminfo)
   if [ "$mem_mb" -ge 900 ]; then ok "Enough memory"; else warn "This server has only $mem_mb MB of memory. The install may fail; 1 GB is recommended."; fi
+}
+
+# An update restarts the app, so voting stops for a moment. Ask first if an election is open.
+OPEN_NOW="SELECT COUNT(*) FROM elections WHERE closed_at IS NULL AND start_time <= NOW() AND end_time > NOW()"
+check_open_election() {
+  local open; open=$(as_pg -d "$DB" -c "$OPEN_NOW" 2>/dev/null) || open=unknown
+  if [ "$open" = 0 ]; then ok "No election is open"; return; fi
+  if [ "$open" = unknown ]; then warn "It was not possible to check whether an election is open."
+  else warn "An election is open for voting right now."; fi
+  note "Updating stops voting for a minute or so. Votes already cast are kept."
+  { exec 3</dev/tty; } 2>/dev/null || fail "run this in a terminal window to confirm, or wait until voting closes."
+  if ! yes_no "Update anyway?" N; then echo "  Nothing was changed."; exit 0; fi
 }
 
 # ---- Questions ----
@@ -292,13 +305,18 @@ setup_https() { certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$
 # If an update fails after the new files are in place, the old version goes back.
 finish() {
   local rc=$?
-  trap - EXIT; trap '' INT
+  set +e # keep going even if the terminal is gone
+  trap - EXIT; trap '' INT HUP TERM
   if [ -n "$JOB" ]; then printf '\n  Stopping...\n'; kill "$JOB" 2>/dev/null || true; wait "$JOB" 2>/dev/null || true; fi
   stty echo <&3 2>/dev/null || true
   if [ $rc -ne 0 ]; then
-    if [ $SWAPPED = yes ] && [ -d "$DIR.old" ]; then
-      rm -rf "$DIR"; mv "$DIR.old" "$DIR"
-      if [ $NEW = no ] && systemctl restart $APP; then warn "The update failed, so the version you had was put back."; fi
+    if [ $SWAPPED = yes ]; then
+      if [ -d "$DIR.old" ]; then rm -rf "$DIR"; mv "$DIR.old" "$DIR"; fi
+      # The app may be stopped by now, whether or not its files were replaced.
+      if [ $NEW = no ]; then
+        if systemctl restart $APP; then warn "The update did not finish, so the version you had is running again."
+        else warn "The update did not finish and the app is not running. Try: sudo systemctl restart $APP"; fi
+      fi
     fi
     [ $STEP -lt 3 ] || printf '\n  Full log: %s\n  After fixing the problem, run the same command again.\n' "$LOG"
   fi
@@ -311,7 +329,7 @@ finish() {
 # How many steps this install will run, for the progress bar. Keep it in line with main.
 count_jobs() {
   JOBS=5 # packages, build, put in place, prepare database, start
-  if [ "$(node_major)" -eq 0 ]; then JOBS=$((JOBS + 1)); fi
+  if [ "$(node_major)" -eq 0 ] || ! command -v npm >/dev/null; then JOBS=$((JOBS + 1)); fi
   if [ "$SRC" = download ]; then JOBS=$((JOBS + 1)); fi
   if [ $HAVE_ENV = no ]; then JOBS=$((JOBS + 1)); fi
   if [ $NEW = yes ]; then JOBS=$((JOBS + 1)); fi
@@ -326,7 +344,7 @@ main() {
   [ -f "$ENV_FILE" ] && HAVE_ENV=yes
   # The service is written last, so settings without a service mean an earlier install did not finish.
   if [ $HAVE_ENV = yes ] && [ -f "$UNIT" ]; then NEW=no; STEPS=4; fi
-  trap finish EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+  trap finish EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
 
   step "Checking this server"
   check_system
@@ -338,6 +356,7 @@ main() {
     ask_questions
   else
     note "VoterTerminal Free is already here, so this updates it. Your elections, settings and keys are kept."
+    check_open_election
     STEP=1
   fi
 
@@ -355,11 +374,12 @@ main() {
   if [ $NEW = yes ]; then step "Getting everything ready"; else step "Getting the new version"; fi
   note "This can take a few minutes."
   must "Installing the database and tools" install_packages
-  if [ "$(node_major)" -eq 0 ]; then must "Installing Node.js" install_node; fi
+  if [ "$(node_major)" -eq 0 ]; then must "Installing Node.js" install_node
+  elif ! command -v npm >/dev/null; then must "Installing npm" apt_install npm; fi
   NODE=$(readlink -f "$(command -v node)")
 
   if [ "$SRC" = download ]; then
-    must "Downloading VoterTerminal Free" download; SRC="$WORK/src"
+    must "Downloading VoterTerminal Free $VERSION" download; SRC="$WORK/src"
   fi
   must "Building the app" build
 

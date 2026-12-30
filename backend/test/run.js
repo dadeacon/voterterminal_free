@@ -29,6 +29,9 @@ const PORT = Number(process.env.TEST_PORT) || 4310, PG = PORT + 1000, PW = 'corr
     assert.match(toCsv([['=1+1', 'a"b', '-x', 5]]), /"'=1\+1","a""b","'-x","5"/);
   });
 
+  const installer = fs.readFileSync(path.join(BACK, '..', 'install.sh'), 'utf8');
+  await test('installer downloads this version', () => assert.equal(installer.match(/^VERSION=(\S+)/m)[1], require('../package.json').version));
+
   const { default: EmbeddedPostgres } = await import('embedded-postgres');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vtfree-'));
   const pg = new EmbeddedPostgres({ databaseDir: path.join(dir, 'pg'), user: 'vt', password: 'vt', port: PG, persistent: false, onLog() {}, onError() {} });
@@ -165,6 +168,32 @@ const PORT = Number(process.env.TEST_PORT) || 4310, PG = PORT + 1000, PW = 'corr
       assert.equal((await api('PUT', '/admin/password', { password: PW, newPassword: 'brand-new-pass' }, admin)).status, 200);
       assert.equal((await api('GET', '/admin/me', null, admin)).status, 401);
       assert.equal((await api('POST', '/admin/login', { email: 'admin@example.org', password: 'brand-new-pass' })).status, 200);
+    });
+    await test('removing an admin needs the password', async () => {
+      admin = (await api('POST', '/admin/login', { email: 'admin@example.org', password: 'brand-new-pass' })).body.token;
+      const two = (await api('GET', '/admin/admins', null, admin)).body.find(a => a.email === 'two@example.org');
+      assert.equal((await api('DELETE', `/admin/admins/${two.id}`, {}, admin)).status, 403);
+      assert.equal((await api('DELETE', `/admin/admins/${two.id}`, { password: 'wrong' }, admin)).status, 403);
+      assert.equal((await api('DELETE', `/admin/admins/${two.id}`, { password: 'brand-new-pass' }, admin)).status, 200);
+      assert.equal((await api('GET', '/admin/admins', null, admin)).body.length, 1);
+    });
+    await test('no winner without a quorum; installer sees an open election', async () => {
+      for (const e of (await api('GET', '/admin/elections', null, admin)).body) if (e.status !== 'ended') await api('POST', `/admin/elections/${e.id}/close`, {}, admin);
+      const open = async () => Number((await sql.query(installer.match(/^OPEN_NOW="(.+)"$/m)[1])).rows[0].count);
+      assert.equal(await open(), 0);
+      const e = await make({ ballotMode: 'recorded', quorum: 2 }); assert.equal(await open(), 1);
+      const { token } = (await api('POST', '/voter/register', { electionId: e.id, email: 'q@example.org', name: 'Q', affirmed: true })).body;
+      assert.equal((await api('POST', '/voter/vote', { choices: { r1: 'BO' } }, token)).status, 201);
+      assert.equal((await api('GET', `/admin/elections/${e.id}/results`, null, admin)).body.races[0].winner, 'BO'); // still leading
+      await api('POST', `/admin/elections/${e.id}/close`, {}, admin); assert.equal(await open(), 0);
+      const r = (await api('GET', `/admin/elections/${e.id}/results`, null, admin)).body;
+      assert.equal(r.quorumMet, false); assert.equal(r.races[0].winner, null); assert.equal(r.races[0].results[0].votes, 1);
+      assert.doesNotMatch((await api('GET', `/admin/elections/${e.id}/results.csv`, null, admin)).body, /"Winner"/);
+    });
+    await test('sign-in limit covers a whole IPv6 network', async () => {
+      const tryFrom = async ip => (await fetch(`http://127.0.0.1:${PORT}/api/admin/login`, { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip } })).status;
+      for (let i = 1; i <= 10; i++) assert.equal(await tryFrom(`2001:db8:0:${i}::${i}`), 401);
+      assert.equal(await tryFrom('2001:db8:0:b::b'), 429); assert.equal(await tryFrom('2001:db9::1'), 401);
     });
     await test('server logged no errors', () => assert.doesNotMatch(log, /Error|error/));
   } finally {

@@ -40,7 +40,7 @@ Send your domain to `http://127.0.0.1:3100`, or the `PORT` in `/opt/votertermina
     cd /opt/voterterminal-free/backend
     sudo -u voterterminal node admin.js you@example.org
 
-**Update:** run the same install command again. Your elections, settings and keys are kept.
+**Update:** run the same install command again. It installs the newest numbered release, and your elections, settings and keys are kept. Voting stops for a moment while the app restarts, so it asks first if an election is open.
 
 **See problems:** `sudo journalctl -u voterterminal-free`
 

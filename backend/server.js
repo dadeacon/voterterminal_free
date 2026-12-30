@@ -111,7 +111,8 @@ app.post('/api/admin/admins', actionLimiter, adminOnly, wrap(async (req, res) =>
   await admins.create(asEmail(req.body.email), await bcrypt.hash(asPassword(req.body.newPassword), 12));
   res.status(201).json({ success: true });
 }));
-app.delete('/api/admin/admins/:id', adminOnly, wrap(async (req, res) => {
+app.delete('/api/admin/admins/:id', actionLimiter, adminOnly, wrap(async (req, res) => {
+  await confirmPassword(req);
   if (req.params.id === req.admin.id) throw new AppError(400, 'You cannot remove your own account.');
   await admins.remove(req.params.id);
   res.json({ success: true });
@@ -195,7 +196,10 @@ async function resultsFor(id) {
   const e = await elections.get(id);
   if (e.sealed) return { election: e, sealed: true };
   const rows = await ballots.votes(id);
-  return { election: e, sealed: false, counted: rows.length, quorumMet: rows.length >= e.quorum, races: tally(e.races, rows.map(r => r.choices)),
+  const quorumMet = rows.length >= e.quorum, races = tally(e.races, rows.map(r => r.choices));
+  // Too few ballots: show the totals, but nobody wins.
+  if (e.status === 'ended' && !quorumMet) for (const race of races) Object.assign(race, { winner: null, tied: [] });
+  return { election: e, sealed: false, counted: rows.length, quorumMet, races,
     ...(e.ballotMode === 'recorded' ? { recorded: rows } : {}) };
 }
 app.get('/api/admin/elections/:id/results', adminOnly, wrap(async (req, res) => res.json(await resultsFor(req.params.id))));

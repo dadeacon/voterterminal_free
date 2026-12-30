@@ -6,7 +6,7 @@ import { admin, download, when } from './api.js';
 const icon = { verticalAlign: 'middle', marginRight: 5 };
 
 // Asks for the admin's password, and a reason where one is needed.
-function Confirm({ ask, onClose }) {
+export function Confirm({ ask, onClose }) {
   const [password, setPassword] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
@@ -72,7 +72,7 @@ function Results({ election, results: r }) {
             </div>
           ))}
           <p className="winner-text">{race.winner ? <><Award size={14} style={icon} />{election.status === 'ended' ? 'Winner' : 'Leading'}: <strong>{race.winner}</strong></>
-            : !race.total ? 'No votes.' : race.tied.length ? `Tie: ${race.tied.join(', ')}.` : 'Nobody has enough votes to win.'}
+            : !race.total ? 'No votes.' : election.status === 'ended' && !r.quorumMet ? 'No winner, because the quorum was not met.' : race.tied.length ? `Tie: ${race.tied.join(', ')}.` : 'Nobody has enough votes to win.'}
             {RULE[race.rule] && race.total > 0 && ` (${RULE[race.rule]}: ${race.required} of ${race.total})`}</p>
         </div>
       ))}
