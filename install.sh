@@ -11,7 +11,7 @@ set -euo pipefail
 APP=voterterminal-free; DB=voterterminal_free; RUNAS=voterterminal; DIR=/opt/$APP; ENV_FILE=$DIR/backend/.env
 UNIT=/etc/systemd/system/$APP.service; LOG=/var/log/$APP-install.log
 SOURCE=${VT_SOURCE:-https://codeload.github.com/dadeacon/voterterminal_free/tar.gz/refs/heads/main}
-WORK=''; NEW=yes; HAVE_ENV=no; SWAPPED=no; STEP=0; STEPS=5; JOB=''
+WORK=''; NEW=yes; HAVE_ENV=no; SWAPPED=no; STEP=0; STEPS=5; JOB=''; JOBS=0; JOBS_DONE=0; BAR=''; WIDE=no
 ORG=''; EMAIL=''; PASS=''; DOMAIN=''; PORT=3100; OPEN_FIREWALL=no; HTTPS=no; NODE=''
 
 # ---- What the person sees ----
@@ -27,10 +27,25 @@ note() { printf '  %s%s%s\n' "$DIM" "$*" "$X"; }
 fail() { printf '\n  %s✗ %s%s\n' "$RED" "$*" "$X" >&2; exit 1; }
 
 banner() {
-  printf '\n%s  ┌──────────────────────────────────────────────┐\n' "$BLUE"
-  printf '  │            ☑  VoterTerminal Free             │\n'
-  printf '  │   Small, private elections on your server    │\n'
-  printf '  └──────────────────────────────────────────────┘%s\n' "$X"
+  printf '\n%s' "$BLUE"
+  cat <<'ART'
+  __   __   _          _____              _           _
+  \ \ / /__| |_ ___ _ |_   _|__ _ _ _ __ (_)_ _  __ _| |
+   \ V / _ \  _/ -_) '_|| |/ -_) '_| '  \| | ' \/ _` | |
+    \_/\___/\__\___|_|  |_|\___|_| |_|_|_|_|_||_\__,_|_|
+ART
+  printf '%s' "$X"
+  cat <<'ART'
+
+              .---------.
+              | [x] --- |
+              | [ ] --- |          F R E E   E D I T I O N
+       .------|         |------.
+       |      '========='      |   Small, private elections
+       |                       |   on your own server
+       |        V O T E        |
+       '-----------------------'
+ART
 }
 
 # With "curl | sudo bash" the script itself arrives on standard input, so answers are read from the terminal (fd 3).
@@ -56,19 +71,30 @@ yes_no() { # yes_no "Question" Y|N
   done
 }
 
-# Runs a function or command quietly, with a spinner. Its output goes to the log, and is shown if it fails.
+bar() { # sets BAR to the share of steps finished, such as "█████░░░░░  50%"
+  local width=20 full i; full=$((JOBS ? JOBS_DONE * width / JOBS : 0)); BAR=''
+  for ((i = 0; i < width; i++)); do if [ $i -lt $full ]; then BAR+='█'; else BAR+='░'; fi; done
+  printf -v BAR '%s%s%s %3d%%' "$GREEN" "$BAR" "$X" $((JOBS ? JOBS_DONE * 100 / JOBS : 0))
+}
+
+# Runs a function or command quietly, with a progress bar. Its output goes to the log, and is shown if it fails.
 # Sets RC. Always call run and must on their own line: inside "if" or "||", bash would ignore errors in the step.
 run() { # run "What is happening" command...
-  local label=$1 pid i=0 frames='|/-\'; shift; RC=0
+  local label=$1 pid i=0 t frames='|/-\' start=$SECONDS; shift; RC=0
   ( set -e; "$@" ) >>"$LOG" 2>&1 </dev/null &
   pid=$!; JOB=$pid
   if [ -t 1 ]; then
-    while kill -0 "$pid" 2>/dev/null; do printf '\r  %s%s%s %s' "$BLUE" "${frames:i++%4:1}" "$X" "$label"; sleep 0.15; done
+    if [ $WIDE = yes ]; then bar; BAR+='  '; else BAR=''; fi
+    while kill -0 "$pid" 2>/dev/null; do
+      t=$((SECONDS - start))
+      printf '\r  %s%s%s%s %s %s%d:%02d%s' "$BAR" "$BLUE" "${frames:i++%4:1}" "$X" "$label" "$DIM" $((t / 60)) $((t % 60)) "$X"
+      sleep 0.15
+    done
     printf '\r\e[K'
   fi
   wait "$pid" || RC=$?
-  JOB=''
-  if [ $RC -eq 0 ]; then ok "$label"; return; fi
+  JOB=''; JOBS_DONE=$((JOBS_DONE + 1))
+  if [ $RC -eq 0 ]; then ok "$label $DIM($((SECONDS - start))s)$X"; return; fi
   printf '  %s✗ %s%s\n\n  The last lines of the log:\n' "$RED" "$label" "$X"
   tail -n 12 "$LOG" | sed 's/^/    /'
 }
@@ -282,6 +308,17 @@ finish() {
 
 # ---- The install ----
 
+# How many steps this install will run, for the progress bar. Keep it in line with main.
+count_jobs() {
+  JOBS=5 # packages, build, put in place, prepare database, start
+  if [ "$(node_major)" -eq 0 ]; then JOBS=$((JOBS + 1)); fi
+  if [ "$SRC" = download ]; then JOBS=$((JOBS + 1)); fi
+  if [ $HAVE_ENV = no ]; then JOBS=$((JOBS + 1)); fi
+  if [ $NEW = yes ]; then JOBS=$((JOBS + 1)); fi
+  if [ $OPEN_FIREWALL = yes ]; then JOBS=$((JOBS + 1)); fi
+  if [ $NEW = yes ] && [ -n "$DOMAIN" ] && ! web_server_is_other; then JOBS=$((JOBS + 2)); fi
+}
+
 main() {
   [ "$EUID" -eq 0 ] || fail "this needs administrator rights. Put sudo before bash."
   exec 3</dev/null
@@ -306,16 +343,22 @@ main() {
 
   (umask 077; : > "$LOG"); chmod 600 "$LOG"
   WORK=$(mktemp -d)
+  # Run from a downloaded folder, it installs that folder. Run through curl, it fetches the app.
+  SRC=download; local self=${BASH_SOURCE[0]:-} cols
+  if [ -n "$self" ] && [ -f "$self" ]; then
+    self="$(cd "$(dirname "$self")" && pwd)"
+    if [ -f "$self/backend/server.js" ] && [ "$self" != "$DIR" ]; then SRC=$self; fi
+  fi
+  count_jobs
+  cols=$( (stty size </dev/tty) 2>/dev/null | cut -d' ' -f2) || true
+  if [ "${cols:-0}" -ge 78 ]; then WIDE=yes; fi
   if [ $NEW = yes ]; then step "Getting everything ready"; else step "Getting the new version"; fi
   note "This can take a few minutes."
   must "Installing the database and tools" install_packages
   if [ "$(node_major)" -eq 0 ]; then must "Installing Node.js" install_node; fi
   NODE=$(readlink -f "$(command -v node)")
 
-  # Run from a downloaded folder, it installs that folder. Run through curl, it fetches the app.
-  SRC=''; local self=${BASH_SOURCE[0]:-}
-  if [ -n "$self" ] && [ -f "$self" ]; then SRC="$(cd "$(dirname "$self")" && pwd)"; fi
-  if [ -z "$SRC" ] || [ ! -f "$SRC/backend/server.js" ] || [ "$SRC" = "$DIR" ]; then
+  if [ "$SRC" = download ]; then
     must "Downloading VoterTerminal Free" download; SRC="$WORK/src"
   fi
   must "Building the app" build
@@ -334,6 +377,7 @@ main() {
   SWAPPED=no; rm -rf "$DIR.old"
 
   if [ $NEW = no ]; then
+    bar; printf '\n  %s\n' "$BAR"
     printf '\n  %s✓ Updated.%s Your elections and settings were kept.\n\n' "$GREEN" "$X"; return
   fi
 
@@ -354,6 +398,7 @@ main() {
   fi
 
   step "Done"
+  JOBS_DONE=$JOBS; bar; printf '  %s\n\n' "$BAR"
   printf '  %s✓ VoterTerminal Free is installed.%s\n\n' "$GREEN" "$X"
   printf '    Admin page    %s%s/admin%s\n    Sign in as    %s\n    Voter page    %s\n\n' "$B" "$url" "$X" "$EMAIL" "$url"
   if [ $own_web_server = yes ]; then
